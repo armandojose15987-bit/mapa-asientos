@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mapa de Asientos</title>
+<style>
+  :root{
+    --bg:#0F1720;
+    --panel:#161F2B;
+    --panel-2:#1C2733;
+    --ink:#EAF0F4;
+    --muted:#8CA0AF;
+    --line:#26333F;
+    --free:#2BB673;
+    --free-glow:rgba(43,182,115,.35);
+    --occ:#E5484D;
+    --occ-glow:rgba(229,72,77,.35);
+    --accent:#F2B705;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--bg);}
+  #app{
+    background: radial-gradient(1200px 600px at 50% -10%, #16222E 0%, var(--bg) 55%);
+    color:var(--ink);
+    min-height:100vh;
+    padding:28px 18px 40px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:22px;
+  }
+  .topbar{ width:100%; max-width:720px; display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .title-block h1{ margin:0; font-size:22px; letter-spacing:.2px; font-weight:700; }
+  .title-block p{ margin:4px 0 0; font-size:13px; color:var(--muted); }
+  .status-pill{ display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted); background:var(--panel); border:1px solid var(--line); padding:6px 10px; border-radius:999px; white-space:nowrap; }
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);}
+  .dot.live{animation:pulse 1.6s infinite;}
+  .dot.off{background:#5A6A75;}
+  @keyframes pulse{0%{opacity:1;}50%{opacity:.35;}100%{opacity:1;}}
+
+  .legend{ display:flex; gap:18px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:8px 18px; font-size:13px; color:var(--muted); }
+  .legend span{display:flex;align-items:center;gap:7px;}
+  .swatch{width:12px;height:12px;border-radius:4px;}
+  .swatch.free{background:var(--free); box-shadow:0 0 8px var(--free-glow);}
+  .swatch.occ{background:var(--occ); box-shadow:0 0 8px var(--occ-glow);}
+
+  .stage{ width:100%; max-width:560px; text-align:center; padding:10px 0 4px; color:var(--muted); font-size:11px; letter-spacing:3px; text-transform:uppercase; border-bottom:1px dashed var(--line); }
+
+  .grid-wrap{ background:var(--panel); border:1px solid var(--line); border-radius:20px; padding:26px 22px 22px; max-width:560px; width:100%; }
+  .row{ display:grid; grid-template-columns: 22px repeat(3, 1fr) 26px repeat(3, 1fr); gap:8px; align-items:center; margin-bottom:8px; }
+  .row-label{ font-size:11px; color:var(--muted); text-align:center; }
+  .aisle{width:100%;}
+  .seat{
+    position:relative; aspect-ratio: 1 / 0.92; border-radius: 8px 8px 4px 4px; border:none; cursor:default;
+    display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; color:rgba(0,0,0,.55);
+    transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
+  }
+  .seat::before{ content:""; position:absolute; top:-6px; left:8%; width:84%; height:8px; border-radius:6px 6px 0 0; background:inherit; filter:brightness(1.15); }
+  .seat.free{ background:var(--free); box-shadow: 0 4px 14px var(--free-glow); }
+  .seat.occ{ background:var(--occ); box-shadow: 0 4px 14px var(--occ-glow); }
+  .seat.admin-mode{ cursor:pointer; }
+  .seat.admin-mode:hover{ transform: translateY(-2px); filter:brightness(1.08); }
+  .seat.admin-mode:active{ transform: translateY(0); }
+
+  .footer-bar{ width:100%; max-width:560px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  .summary{ font-size:13px; color:var(--muted); }
+  .summary b{color:var(--ink);}
+
+  .btn{ border:1px solid var(--line); background:var(--panel-2); color:var(--ink); padding:9px 16px; border-radius:10px; font-size:13px; font-weight:600; cursor:pointer; transition: border-color .15s ease, background .15s ease; }
+  .btn:hover{ border-color:#3A4C5C; background:#22303D; }
+  .btn.primary{ background:var(--accent); color:#241B00; border-color:var(--accent); }
+  .btn.primary:hover{ filter:brightness(1.05); }
+  .btn.ghost{ background:transparent; }
+  .btn.danger{ color:#FFD7D7; border-color:#5A2A2C; }
+  .btn.danger:hover{ background:#2A1618; }
+
+  .admin-bar{ width:100%; max-width:560px; display:flex; justify-content:space-between; align-items:center; background:linear-gradient(90deg, rgba(242,183,5,.12), rgba(242,183,5,.04)); border:1px solid #4A3C10; border-radius:12px; padding:10px 16px; font-size:12px; color:#F2D98A; }
+
+  .modal-overlay{ position:fixed; inset:0; background:rgba(6,10,14,.72); display:flex; align-items:center; justify-content:center; z-index:50; padding:20px; }
+  .modal{ background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:26px; width:100%; max-width:320px; }
+  .modal h3{ margin:0 0 6px; font-size:16px; }
+  .modal p{ margin:0 0 16px; font-size:13px; color:var(--muted); }
+  .modal input{ width:100%; background:var(--panel-2); border:1px solid var(--line); color:var(--ink); padding:10px 12px; border-radius:8px; font-size:14px; margin-bottom:10px; outline:none; }
+  .modal input:focus{ border-color:var(--accent); }
+  .modal .row-btns{ display:flex; gap:8px; margin-top:4px; }
+  .modal .row-btns .btn{ flex:1; }
+  .error-text{ color:var(--occ); font-size:12px; margin:-6px 0 10px; min-height:14px; }
+
+  .setup-warning{
+    max-width:520px; background:#3A1F1F; border:1px solid #6B2E2E; color:#FFD7D7;
+    padding:18px 20px; border-radius:12px; font-size:13px; line-height:1.6;
+  }
+  .setup-warning code{ background:#241414; padding:1px 6px; border-radius:4px; font-size:12px; }
+
+  @media (max-width:420px){
+    .row{ grid-template-columns: 16px repeat(3,1fr) 18px repeat(3,1fr); gap:6px; }
+    .grid-wrap{ padding:20px 12px 16px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<!-- Firebase (gratis) — usado únicamente para sincronizar el estado de los asientos entre todos los que abran esta página -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<script>
+(function(){
+  // ============================================================
+  // 1) PEGA AQUÍ TU CONFIGURACIÓN DE FIREBASE (ver instrucciones)
+  // ============================================================
+  const firebaseConfig = {
+    apiKey: "AIzaSyAFToz35Ei0eCpibr0QmcVuZPoCQXETpm0",
+    authDomain: "mapa-asientos-34da0.firebaseapp.com",
+    databaseURL: "https://mapa-asientos-34da0-default-rtdb.firebaseio.com",
+    projectId: "mapa-asientos-34da0",
+  };
+
+  // ============================================================
+  // 2) CONTRASEÑA DE ADMINISTRADOR
+  // ============================================================
+  const ADMIN_PASSWORD = "Jose";
+
+  const TOTAL_SEATS = 36;
+  const ROWS = ["A","B","C","D","E","F"];
+
+  let firebaseReady = false;
+  let db = null;
+  let seatsRef = null;
+  let seats = {};
+  let isAdmin = false;
+  let showLogin = false;
+  let loginError = "";
+  let loaded = false;
+  let connected = false;
+  let connectionError = "";
+
+  function defaultSeats(){
+    const s = {};
+    for(let i=1;i<=TOTAL_SEATS;i++) s[i]="libre";
+    return s;
+  }
+
+  function isConfigured(){
+    return firebaseConfig.apiKey && firebaseConfig.apiKey !== "TU_API_KEY" &&
+           firebaseConfig.databaseURL && firebaseConfig.databaseURL.indexOf("TU_PROYECTO") === -1;
+  }
+
+  function initFirebase(){
+    if(!isConfigured()){
+      render();
+      return;
+    }
+    try{
+      firebase.initializeApp(firebaseConfig);
+      db = firebase.database();
+      seatsRef = db.ref("seats");
+      firebaseReady = true;
+
+      seatsRef.once("value").then((snap) => {
+        if(!snap.exists()){
+          seatsRef.set(defaultSeats());
+        }
+      }).catch((e) => {
+        connectionError = (e && e.message) ? e.message : String(e);
+        render();
+      });
+
+      seatsRef.on("value", (snap) => {
+        const val = snap.val();
+        seats = val ? val : defaultSeats();
+        loaded = true;
+        connected = true;
+        connectionError = "";
+        render();
+      }, (err) => {
+        connectionError = (err && err.message) ? err.message : String(err);
+        render();
+      });
+
+      db.ref(".info/connected").on("value", (snap) => {
+        connected = snap.val() === true;
+        render();
+      });
+
+      setTimeout(() => {
+        if(!loaded){
+          connectionError = connectionError || "Tiempo de espera agotado — el navegador no logró conectarse a Firebase.";
+          render();
+        }
+      }, 8000);
+    }catch(e){
+      connectionError = (e && e.message) ? e.message : String(e);
+      console.error("Error inicializando Firebase", e);
+      render();
+    }
+  }
+
+  function toggleSeat(id){
+    if(!isAdmin || !firebaseReady) return;
+    const next = (seats[id] === "libre") ? "ocupado" : "libre";
+    seatsRef.child(String(id)).set(next).catch((e) => {
+      alert("No se pudo guardar el asiento " + id + ".\nDetalle: " + (e && e.message ? e.message : e));
+    });
+  }
+
+  function resetAll(){
+    if(!isAdmin || !firebaseReady) return;
+    if(!confirm("¿Liberar los 36 asientos?")) return;
+    seatsRef.set(defaultSeats()).catch((e) => {
+      alert("No se pudo reiniciar el mapa.\nDetalle: " + (e && e.message ? e.message : e));
+    });
+  }
+
+  function attemptLogin(pwd){
+    if(pwd === ADMIN_PASSWORD){
+      isAdmin = true;
+      showLogin = false;
+      loginError = "";
+    } else {
+      loginError = "Contraseña incorrecta";
+    }
+    render();
+  }
+
+  function logout(){
+    isAdmin = false;
+    render();
+  }
+
+  function seatEl(id){
+    const state = seats[id] || "libre";
+    const cls = ["seat", state === "libre" ? "free" : "occ"];
+    if(isAdmin) cls.push("admin-mode");
+    const btn = document.createElement(isAdmin ? "button" : "div");
+    btn.className = cls.join(" ");
+    btn.textContent = id;
+    btn.title = state === "libre" ? ("Asiento " + id + " — Libre") : ("Asiento " + id + " — Ocupado");
+    if(isAdmin){
+      btn.addEventListener("click", () => toggleSeat(id));
+    }
+    return btn;
+  }
+
+  function buildGrid(){
+    const wrap = document.createElement("div");
+    wrap.className = "grid-wrap";
+    let seatId = 1;
+    ROWS.forEach(rowLabel => {
+      const row = document.createElement("div");
+      row.className = "row";
+
+      const rl = document.createElement("div");
+      rl.className = "row-label";
+      rl.textContent = rowLabel;
+      row.appendChild(rl);
+
+      for(let c=0;c<3;c++){ row.appendChild(seatEl(seatId)); seatId++; }
+
+      const aisle = document.createElement("div");
+      aisle.className = "aisle";
+      row.appendChild(aisle);
+
+      for(let c=0;c<3;c++){ row.appendChild(seatEl(seatId)); seatId++; }
+
+      wrap.appendChild(row);
+    });
+    return wrap;
+  }
+
+  function render(){
+    const app = document.getElementById("app");
+    app.innerHTML = "";
+
+    if(!isConfigured()){
+      const warn = document.createElement("div");
+      warn.className = "setup-warning";
+      warn.innerHTML = "<b>Falta configurar Firebase</b><br><br>" +
+        "Abre este archivo con un editor de texto y reemplaza los valores de <code>firebaseConfig</code> " +
+        "(apiKey, authDomain, databaseURL, projectId) con los de tu proyecto de Firebase gratuito. " +
+        "Sigue la guía de configuración que te compartí junto con este archivo.";
+      app.appendChild(warn);
+      return;
+    }
+
+    if(!loaded){
+      if(connectionError){
+        const errBox = document.createElement("div");
+        errBox.className = "setup-warning";
+        errBox.innerHTML = "<b>No se pudo conectar a la base de datos</b><br><br>" +
+          "Detalle: <code>" + connectionError + "</code><br><br>" +
+          "Causas más comunes:<br>" +
+          "• El firewall de la red (por ejemplo, la red del banco) está bloqueando conexiones a *.firebaseio.com<br>" +
+          "• Las reglas de seguridad de Realtime Database no permiten lectura/escritura<br>" +
+          "• El proyecto de Firebase fue eliminado o pausado<br><br>" +
+          "Prueba abriendo este mismo enlace desde datos móviles (fuera de la red del banco) para descartar el firewall.";
+        app.appendChild(errBox);
+        return;
+      }
+      const loading = document.createElement("div");
+      loading.style.color = "var(--muted)";
+      loading.style.fontSize = "13px";
+      loading.textContent = "Conectando con la base de datos...";
+      app.appendChild(loading);
+      return;
+    }
+
+    const topbar = document.createElement("div");
+    topbar.className = "topbar";
+    topbar.innerHTML = `
+      <div class="title-block">
+        <h1>Mapa de Asientos</h1>
+        <p>36 asientos &middot; ${ROWS.length} filas &times; 6 asientos</p>
+      </div>
+    `;
+    const pill = document.createElement("div");
+    pill.className = "status-pill";
+    pill.innerHTML = `<span class="dot ${connected ? 'live' : 'off'}"></span> ${connected ? 'En vivo' : 'Sin conexión'}`;
+    topbar.appendChild(pill);
+    app.appendChild(topbar);
+
+    const legend = document.createElement("div");
+    legend.className = "legend";
+    legend.innerHTML = `
+      <span><span class="swatch free"></span>Libre</span>
+      <span><span class="swatch occ"></span>Ocupado</span>
+    `;
+    app.appendChild(legend);
+
+    const stage = document.createElement("div");
+    stage.className = "stage";
+    stage.textContent = "Frente";
+    app.appendChild(stage);
+
+    app.appendChild(buildGrid());
+
+    const free = Object.values(seats).filter(v => v === "libre").length;
+    const occ = TOTAL_SEATS - free;
+
+    const footer = document.createElement("div");
+    footer.className = "footer-bar";
+    const summary = document.createElement("div");
+    summary.className = "summary";
+    summary.innerHTML = `<b>${free}</b> libres &middot; <b>${occ}</b> ocupados`;
+    footer.appendChild(summary);
+
+    if(isAdmin){
+      const btnGroup = document.createElement("div");
+      btnGroup.style.display = "flex";
+      btnGroup.style.gap = "8px";
+
+      const resetBtn = document.createElement("button");
+      resetBtn.className = "btn danger";
+      resetBtn.textContent = "Liberar todos";
+      resetBtn.addEventListener("click", resetAll);
+      btnGroup.appendChild(resetBtn);
+
+      const logoutBtn = document.createElement("button");
+      logoutBtn.className = "btn ghost";
+      logoutBtn.textContent = "Salir de modo admin";
+      logoutBtn.addEventListener("click", logout);
+      btnGroup.appendChild(logoutBtn);
+
+      footer.appendChild(btnGroup);
+    } else {
+      const adminBtn = document.createElement("button");
+      adminBtn.className = "btn primary";
+      adminBtn.textContent = "Acceder como admin";
+      adminBtn.addEventListener("click", () => { showLogin = true; loginError=""; render(); });
+      footer.appendChild(adminBtn);
+    }
+    app.appendChild(footer);
+
+    if(isAdmin){
+      const adminBar = document.createElement("div");
+      adminBar.className = "admin-bar";
+      adminBar.innerHTML = `<span>Modo admin activo — toca un asiento para cambiar su estado</span>`;
+      app.appendChild(adminBar);
+    }
+
+    if(showLogin){ renderModal(app); }
+  }
+
+  function renderModal(app){
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    overlay.addEventListener("click", (e) => { if(e.target === overlay){ showLogin = false; render(); } });
+
+    const modal = document.createElement("div");
+    modal.className = "modal";
+    modal.innerHTML = `<h3>Acceso de administrador</h3><p>Ingresa la contraseña para poder modificar los asientos.</p>`;
+
+    const input = document.createElement("input");
+    input.type = "password";
+    input.placeholder = "Contraseña";
+    modal.appendChild(input);
+
+    const errorText = document.createElement("div");
+    errorText.className = "error-text";
+    errorText.textContent = loginError;
+    modal.appendChild(errorText);
+
+    const rowBtns = document.createElement("div");
+    rowBtns.className = "row-btns";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.className = "btn ghost";
+    cancelBtn.textContent = "Cancelar";
+    cancelBtn.addEventListener("click", () => { showLogin = false; render(); });
+
+    const confirmBtn = document.createElement("button");
+    confirmBtn.className = "btn primary";
+    confirmBtn.textContent = "Entrar";
+    confirmBtn.addEventListener("click", () => attemptLogin(input.value));
+
+    input.addEventListener("keydown", (e) => { if(e.key === "Enter") attemptLogin(input.value); });
+
+    rowBtns.appendChild(cancelBtn);
+    rowBtns.appendChild(confirmBtn);
+    modal.appendChild(rowBtns);
+
+    overlay.appendChild(modal);
+    app.appendChild(overlay);
+    setTimeout(() => input.focus(), 30);
+  }
+
+  render();
+  initFirebase();
+})();
+</script>
+</body>
+</html>
